@@ -88,6 +88,31 @@
   }
   .mode-banner.hidden { display: none; }
 
+  .tabs {
+    display: flex;
+    gap: 0.45rem;
+    overflow-x: auto;
+    padding: 0.15rem 0.1rem 0.35rem;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+
+  .tab {
+    border: none;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: var(--shadow);
+    font-weight: 800;
+    font-size: 0.92rem;
+    padding: 0.55rem 1rem;
+    min-height: 44px;
+    white-space: nowrap;
+    color: var(--ink-soft);
+    flex-shrink: 0;
+  }
+  .tab[aria-pressed="true"] { background: var(--teal); color: #fff; }
+
   .grid {
     flex: 1;
     display: grid;
@@ -257,6 +282,7 @@
 </header>
 
 <main>
+  <div class="tabs" id="tabs" role="tablist" aria-label="Card categories"></div>
   <div class="mode-banner hidden" id="editBanner">Editing — tap a card to change it, ✕ to remove</div>
   <div class="grid" id="grid" role="group" aria-label="Communication cards"></div>
   <div class="footer-bar">
@@ -465,7 +491,8 @@ let state = {
   cards: DEFAULT_BOARD.slice(),
   speak: true,
   big: false,
-  locked: false
+  locked: false,
+  tab: "mine" // "mine" | group title | "photos"
 };
 let editing = false;
 
@@ -586,22 +613,57 @@ function cardVisual(card) {
   return frag;
 }
 
+function tabList() {
+  const tabs = [{ key: "mine", label: "⭐ My cards" }];
+  PICKER_GROUPS.forEach((g) => tabs.push({ key: g.title, label: g.title }));
+  if (customCards.length) tabs.push({ key: "photos", label: "📷 My photos" });
+  return tabs;
+}
+
+function cardsForTab() {
+  if (state.tab === "mine") return state.cards.map(findCard).filter(Boolean);
+  if (state.tab === "photos") return customCards;
+  const group = PICKER_GROUPS.find((g) => g.title === state.tab);
+  return group ? group.cards : [];
+}
+
 function render() {
   document.body.classList.toggle("big-cards", state.big);
+
+  // Tabs — always available, including when locked (browsing is the point)
+  const tabsEl = document.getElementById("tabs");
+  const tabs = tabList();
+  if (!tabs.some((t) => t.key === state.tab)) state.tab = "mine";
+  tabsEl.innerHTML = "";
+  tabs.forEach((t) => {
+    const b = document.createElement("button");
+    b.className = "tab";
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-pressed", String(state.tab === t.key));
+    b.textContent = t.label;
+    b.addEventListener("click", () => {
+      state.tab = t.key;
+      if (t.key !== "mine") editing = false;
+      saveState();
+      render();
+    });
+    tabsEl.appendChild(b);
+  });
+
+  const onMine = state.tab === "mine";
   editBanner.classList.toggle("hidden", !editing);
-  editBtn.classList.toggle("hidden", editing || state.locked);
+  editBtn.classList.toggle("hidden", editing || state.locked || !onMine);
   doneEditBtn.classList.toggle("hidden", !editing);
 
   grid.innerHTML = "";
-  state.cards.forEach((id, index) => {
-    const card = findCard(id);
-    if (!card) return;
+  const cards = cardsForTab();
+  cards.forEach((card, index) => {
     const btn = document.createElement("button");
     btn.className = "cc";
     btn.setAttribute("aria-label", editing ? "Change card: " + card.label : card.say || card.label);
     btn.appendChild(cardVisual(card));
 
-    if (editing) {
+    if (editing && onMine) {
       btn.addEventListener("click", () => openPicker(index));
       const rm = document.createElement("span");
       rm.className = "remove";
@@ -621,7 +683,7 @@ function render() {
     grid.appendChild(btn);
   });
 
-  if (editing && state.cards.length < 24) {
+  if (editing && onMine && state.cards.length < 24) {
     const add = document.createElement("button");
     add.className = "cc add-tile";
     add.setAttribute("aria-label", "Add a card");
@@ -642,6 +704,7 @@ function tapCard(btn, card) {
 
 editBtn.addEventListener("click", () => {
   if (state.locked) return;
+  state.tab = "mine";
   editing = true;
   render();
 });
